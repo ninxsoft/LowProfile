@@ -74,6 +74,17 @@ extension String {
         return string
     }
 
+    /// Escapes line breaks within quoted values, so that multi-line values are not parsed line by line.
+    ///
+    /// - Returns: The input string with line breaks within quotes escaped.
+    private func escapingQuotedLineBreaks() -> String {
+        replacing(/"(?:[^"\\]|\\.)*"/) { match in
+            match.output
+                .replacingOccurrences(of: "\r", with: "\\r")
+                .replacingOccurrences(of: "\n", with: "\\n")
+        }
+    }
+
     // swiftlint:disable function_body_length
 
     /// Converts and returns a JSON-formatted string.
@@ -86,14 +97,16 @@ extension String {
 
         let identifier: String = UUID().uuidString
         var string: String = self
+        if contains("-----BEGIN PUBLIC KEY-----"), contains("-----END PUBLIC KEY-----") {
+            string = string.replacingOccurrences(of: "\r", with: "")
+        }
+
+        string = string.escapingQuotedLineBreaks()
+
         string = string.replacingOccurrences(of: "(\n", with: "[\n")
         string = string.replacingOccurrences(of: ");\n", with: "],\n")
         string = string.replacingOccurrences(of: "};\n", with: "},\n")
         string = string.replacingOccurrences(of: ";\n", with: ",\n")
-
-        if contains("-----BEGIN PUBLIC KEY-----"), contains("-----END PUBLIC KEY-----") {
-            string = string.replacingOccurrences(of: "\r", with: "")
-        }
 
         string.enumerateLines { line, _ in
             var components: [String] = line.lowercased().contains("authorization: basic") ? [line] : line.components(separatedBy: "=")
@@ -114,7 +127,7 @@ extension String {
                     let lastIndex: String.Index = component.lastIndex { $0 != " " } ?? component.endIndex
                     let range: Range<String.Index> = firstIndex ..< component.index(after: lastIndex)
                     components[index] = "\(component[component.startIndex ..< firstIndex])\"\(component[range])\"\(component[component.index(after: lastIndex) ..< component.endIndex])"
-                } else if index == components.count - 1, component ~= "^ *.*,?$", !(component ~= "^ *(\\d+|\\{|\\}|\\[|\\]),?$"), !(component ~= "^ *\".*\",?$") {
+                } else if index == components.count - 1, component.contains(where: { $0 != "," }), !(component ~= "^ *(\\d+|\\{|\\}|\\[|\\]),?$"), !(component ~= "^ *\".*\",?$") {
                     let firstIndex: String.Index = component.firstIndex { $0 != " " } ?? component.startIndex
                     let lastIndex: String.Index = component.lastIndex { $0 != "," } ?? component.endIndex
                     let range: Range<String.Index> = firstIndex ..< component.index(after: lastIndex)
